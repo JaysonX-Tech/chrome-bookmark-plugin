@@ -2,90 +2,54 @@
 <html lang="zh-CN">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Bookmark NewTab</title>
+    <title>书签</title>
     <link rel="stylesheet" href="styles/popup.css">
+    <script src="scripts/theme-init.js"></script>
+    <script src="scripts/popup.js" defer></script>
 </head>
 <body>
-    <div class="popup-container">
-        <!-- 头部 -->
-        <header class="popup-header">
-            <div class="logo">
-                <span class="logo-icon"></span>
-                <span class="logo-text">Bookmark NewTab</span>
-            </div>
-            <div class="version">v2.0.0</div>
+    <main id="panel">
+        <header>
+            <svg class="brand" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5q0-2 2-2h10q2 0 2 2v16l-7-4.5L5 21Z"/></svg>
+            <h1 data-en="Bookmarks">书签</h1>
+            <span id="stats"></span>
         </header>
-
-        <!-- 快速操作 -->
-        <section class="quick-actions">
-            <button id="openNewTab" class="action-btn primary">
-                <span class="btn-icon">🏠</span>
-                <span class="btn-text">打开书签首页</span>
-            </button>
-            
-            <button id="addBookmark" class="action-btn">
-                <span class="btn-icon">➕</span>
-                <span class="btn-text">添加当前页面</span>
-            </button>
-        </section>
-
-        <!-- 统计信息 -->
-        <section class="stats">
-            <div class="stat-item">
-                <div class="stat-number" id="totalBookmarks">-</div>
-                <div class="stat-label">总书签数</div>
-            </div>
-            <div class="stat-item">
-                <div class="stat-number" id="totalFolders">-</div>
-                <div class="stat-label">文件夹数</div>
-            </div>
-            <div class="stat-item">
-                <div class="stat-number" id="recentCount">-</div>
-                <div class="stat-label">本周新增</div>
-            </div>
-        </section>
-
-        <!-- 底部链接 -->
-        <footer class="popup-footer">
-            <button id="exportBookmarks" class="footer-link">
-                <span class="link-icon">📤</span>
-                <span class="link-text">导出书签</span>
-            </button>
-        </footer>
-    </div>
-
-    <!-- 添加书签模态框 -->
-    <div id="addBookmarkModal" class="modal hidden">
-        <div class="modal-content">
-            <div class="modal-header">
-                <h3>添加书签</h3>
-                <button class="modal-close">&times;</button>
-            </div>
-            <div class="modal-body">
-                <div class="form-group">
-                    <label for="bookmarkTitle">标题:</label>
-                    <input type="text" id="bookmarkTitle" class="form-input" placeholder="书签标题">
-                </div>
-                <div class="form-group">
-                    <label for="bookmarkUrl">URL:</label>
-                    <input type="url" id="bookmarkUrl" class="form-input" placeholder="https://example.com">
-                </div>
-                <div class="form-group">
-                    <label for="bookmarkFolder">文件夹:</label>
-                    <select id="bookmarkFolder" class="form-select">
-                        <option value="1">书签栏</option>
-                        <option value="2">其他书签</option>
-                    </select>
-                </div>
-            </div>
-            <div class="modal-footer">
-                <button id="saveBookmark" class="btn btn-primary">保存</button>
-                <button id="cancelAdd" class="btn btn-secondary">取消</button>
-            </div>
+        <div class="search">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="7"/><path d="m16 16 5 5"/></svg>
+            <input id="query" role="combobox" aria-controls="results" aria-expanded="false" aria-autocomplete="list" aria-label="搜索书签" placeholder="搜索书签、网址或文件夹" autocomplete="off" spellcheck="false" autofocus>
+            <button id="clear" aria-label="清空搜索" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
         </div>
-    </div>
-
-    <script src="scripts/popup.js"></script>
+        <section id="actions">
+            <button id="collect" hidden>
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 3 2.9 5.9 6.6 1-4.8 4.6 1.1 6.5-5.8-3-5.8 3 1.1-6.5-4.8-4.6 6.6-1Z"/></svg>
+                <span id="collectText"></span>
+                <svg class="end" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg>
+            </button>
+            <button id="home">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>
+                <span data-en="Open bookmark home">打开书签首页</span>
+                <svg class="end" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 19 19 5M6 5h13v13"/></svg>
+            </button>
+            <hr>
+            <button id="export">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 15v4q0 2 2 2h12q2 0 2-2v-4"/></svg>
+                <span data-en="Export bookmarks">导出书签</span><small>HTML</small>
+            </button>
+        </section>
+        <div id="results" role="listbox" hidden></div>
+        <p id="hint" role="status" hidden></p>
+    </main>
+    <form id="editor" hidden>
+        <h1 id="heading"></h1>
+        <label><span data-en="Title">标题</span><input id="title" required></label>
+        <label><span data-en="URL">网址</span><input id="url" type="url" required></label>
+        <label><span data-en="Folder">文件夹</span><select id="folder" required></select></label>
+        <div id="recent"></div>
+        <footer>
+            <button type="button" id="cancel" data-en="Cancel">取消</button>
+            <button type="submit" id="save" data-en="Save">保存</button>
+        </footer>
+    </form>
+    <p id="status" role="status" hidden></p>
 </body>
 </html>

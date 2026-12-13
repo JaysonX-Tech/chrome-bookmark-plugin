@@ -100,6 +100,7 @@ const i18n = {
 class BookmarkManager {
     constructor() {
         this.faviconRevision = Date.now();
+        this.closedFolders = new Set();
         this.folderOrder = [];
         this.bookmarks = [];
         this.filteredBookmarks = [];
@@ -336,7 +337,7 @@ class BookmarkManager {
         const clearSearch = document.getElementById('clearSearch');
         
         searchInput.addEventListener('input', (e) => {
-            this.searchQuery = e.target.value.toLowerCase();
+            this.searchQuery = e.target.value.trim().toLowerCase();
             clearSearch.hidden = !e.target.value;
             this.filterAndRenderBookmarks();
         });
@@ -353,7 +354,43 @@ class BookmarkManager {
             searchInput.focus();
         };
         clearSearch.addEventListener('click', clearQuery);
+        document.getElementById('preferences').addEventListener('click', event => {
+            if (event.target.closest('button')) event.currentTarget.hidePopover();
+        });
+        const fullAddress = document.getElementById('fullAddress');
+        try { fullAddress.checked = localStorage.getItem('fullAddress') === 'true'; }
+        catch { /* 存储不可用时使用页面默认设置 */ }
+        fullAddress.addEventListener('change', () => {
+            try { localStorage.setItem('fullAddress', String(fullAddress.checked)); }
+            catch { /* 仍允许本页切换 */ }
+            this.filterAndRenderBookmarks();
+        });
+        document.addEventListener('keydown', event => {
+            if (event.key !== '/' || event.metaKey || event.ctrlKey || event.altKey || event.isComposing ||
+                event.target.closest('input, textarea, [contenteditable]') ||
+                document.querySelector('.modal:not(.hidden), :popover-open')) return;
+            event.preventDefault();
+            searchInput.focus();
+        });
         searchInput.addEventListener('keydown', event => {
+            if (event.isComposing) return;
+            if (this.searchQuery && ['ArrowDown', 'ArrowUp', 'Enter'].includes(event.key)) {
+                const rows = [...document.querySelectorAll('#bookmarksContainer tr[data-bookmark-id]')];
+                if (!rows.length) return;
+                event.preventDefault();
+                const selected = rows.findIndex(row => row.classList.contains('search-selected'));
+                if (event.key === 'Enter') {
+                    const link = rows[Math.max(0, selected)].querySelector('a');
+                    if (event.metaKey || event.ctrlKey) window.open(link.href, '_blank', 'noopener');
+                    else link.click();
+                    return;
+                }
+                const step = event.key === 'ArrowDown' ? 1 : -1;
+                const index = selected < 0 ? (step > 0 ? 0 : rows.length - 1) : (selected + step + rows.length) % rows.length;
+                rows[selected]?.classList.remove('search-selected');
+                rows[index].classList.add('search-selected');
+                rows[index].scrollIntoView({ block: 'nearest' });
+            }
             if (event.key === 'Escape' && searchInput.value) {
                 event.preventDefault();
                 clearQuery();
@@ -384,8 +421,8 @@ class BookmarkManager {
         });
 
         // 语言切换
-        document.getElementById('languageToggle').addEventListener('click', () => {
-            this.toggleLanguage();
+        document.getElementById('languageToggle').addEventListener('change', event => {
+            this.setLanguage(event.target.value);
         });
 
         // GitHub链接
@@ -637,13 +674,12 @@ class BookmarkManager {
     applyTheme() {
         document.documentElement.setAttribute('data-theme', this.theme);
         const themeBtn = document.getElementById('themeToggle');
-        themeBtn.textContent = this.theme === 'light' ? '🌙' : '☀️';
         themeBtn.title = this.t('toggleTheme');
     }
 
     // 切换语言
-    toggleLanguage() {
-        this.language = this.language === 'zh' ? 'en' : 'zh';
+    setLanguage(language) {
+        this.language = language;
         this.applyLanguage();
         this.saveSettings();
         // 重新渲染界面以应用新语言
@@ -653,9 +689,12 @@ class BookmarkManager {
     // 应用语言
     applyLanguage() {
         document.documentElement.lang = this.language === 'zh' ? 'zh-CN' : 'en';
-        const languageBtn = document.getElementById('languageToggle');
-        languageBtn.textContent = this.language === 'zh' ? '中' : 'EN';
-        languageBtn.title = this.t('toggleLanguage');
+        document.getElementById('languageLabel').textContent = this.language === 'zh' ? '语言' : 'Language';
+        for (const option of document.querySelectorAll('#languageToggle input')) {
+            option.checked = option.value === this.language;
+        }
+        document.getElementById('more').title = this.language === 'zh' ? '更多选项' : 'More options';
+        document.getElementById('addressLabel').textContent = this.language === 'zh' ? '显示完整网址' : 'Show full URLs';
         
         // 更新页面标题
         document.title = this.language === 'zh' ? '书签首页' : 'Bookmark Canvas';
@@ -728,11 +767,11 @@ class BookmarkManager {
         
         // 搜索过滤
         if (this.searchQuery) {
-            filtered = filtered.filter(bookmark => 
-                bookmark.title.toLowerCase().includes(this.searchQuery) ||
-                bookmark.url.toLowerCase().includes(this.searchQuery) ||
-                bookmark.domain.toLowerCase().includes(this.searchQuery)
-            );
+            const terms = this.searchQuery.split(/\s+/);
+            filtered = filtered.filter(bookmark => {
+                const text = [bookmark.title, bookmark.url, bookmark.folderPath].join(' ').toLowerCase();
+                return terms.every(term => text.includes(term));
+            });
         }
         
         // 分类过滤
@@ -757,7 +796,7 @@ class BookmarkManager {
         const resetButton = document.getElementById('resetFolderOrder');
         resetButton.hidden = this.currentCategory !== 'folder';
         resetButton.disabled = !this.folderOrder.length || !!this.orderSaving;
-        resetButton.textContent = this.language === 'zh' ? '↺ 恢复顺序' : '↺ Reset order';
+        resetButton.querySelector('span').textContent = this.language === 'zh' ? '恢复文件夹顺序' : 'Restore folder order';
         resetButton.title = this.language === 'zh' ? '恢复为浏览器书签中的文件夹顺序' : 'Restore browser bookmark folder order';
         const container = document.getElementById('bookmarksContainer');
         const emptyState = document.getElementById('emptyState');
@@ -827,7 +866,7 @@ class BookmarkManager {
             cols = 3;
         }
 
-        const gap = 24;
+        const gap = 18;
         const colW = cols === 1 ? cw : Math.floor((cw - (cols - 1) * gap) / cols);
 
         // 先批量设宽度,触发一次 reflow,再统一读 offsetHeight 性能更好
@@ -955,64 +994,29 @@ class BookmarkManager {
                 parent.title = fullPath;
                 labels.appendChild(parent);
             }
-            const info = document.createElement('span');
-            info.className = 'folder-info';
-            const svgNS = 'http://www.w3.org/2000/svg';
-            const icon = document.createElementNS(svgNS, 'svg');
-            icon.setAttribute('viewBox', '0 0 24 24');
-            icon.setAttribute('width', '20');
-            icon.setAttribute('height', '20');
-            icon.setAttribute('fill', 'none');
-            icon.setAttribute('stroke', 'currentColor');
-            icon.setAttribute('stroke-width', '1.8');
-            icon.setAttribute('stroke-linecap', 'round');
-            icon.setAttribute('aria-hidden', 'true');
-            const circle = document.createElementNS(svgNS, 'circle');
-            circle.setAttribute('cx', '12');
-            circle.setAttribute('cy', '12');
-            circle.setAttribute('r', '9');
-            const stem = document.createElementNS(svgNS, 'path');
-            stem.setAttribute('d', 'M12 11v6');
-            const dot = document.createElementNS(svgNS, 'circle');
-            dot.setAttribute('cx', '12');
-            dot.setAttribute('cy', '7.5');
-            dot.setAttribute('r', '1');
-            dot.setAttribute('fill', 'currentColor');
-            dot.setAttribute('stroke', 'none');
-            icon.append(circle, stem, dot);
-            info.appendChild(icon);
-            info.tabIndex = 0;
-            info.setAttribute('aria-label', fullPath);
-            const tooltip = document.createElement('span');
-            tooltip.className = 'folder-tooltip';
-            tooltip.textContent = fullPath;
-            info.appendChild(tooltip);
-            labels.appendChild(info);
         }
         const count = document.createElement('span');
         count.className = 'folder-total';
-        count.textContent = `(${group.bookmarks.length})`;
+        count.textContent = String(group.bookmarks.length);
         title.insertAdjacentElement('afterend', count);
 
         const tableEl = document.createElement('table');
         tableEl.className = 'bookmark-table';
         const thead = document.createElement('thead');
         const headerRow = document.createElement('tr');
-        const iconHeader = document.createElement('th');
-        const pathInfo = labels.querySelector('.folder-info');
-        if (pathInfo) iconHeader.appendChild(pathInfo);
-        const nameHeader = document.createElement('th');
-        nameHeader.scope = 'col';
-        nameHeader.appendChild(labels);
-        const urlHeader = document.createElement('th');
-        urlHeader.scope = 'col';
-        const urlHeading = document.createElement('div');
-        urlHeading.className = 'folder-url-heading';
-        const urlLabel = document.createElement('span');
-        urlLabel.textContent = this.t('urlLabel');
-        urlHeading.appendChild(urlLabel);
-        urlHeader.appendChild(urlHeading);
-        headerRow.append(iconHeader, nameHeader, urlHeader);
+        const columns = document.createElement('colgroup');
+        for (const width of ['36px', 'auto', '38%']) {
+            const column = document.createElement('col');
+            column.style.width = width;
+            columns.appendChild(column);
+        }
+        tableEl.appendChild(columns);
+        const heading = document.createElement('th');
+        heading.colSpan = 3;
+        heading.scope = 'colgroup';
+        if (isFolder) labels.prepend(document.getElementById('folderIcon').content.cloneNode(true));
+        heading.appendChild(labels);
+        headerRow.appendChild(heading);
         thead.appendChild(headerRow);
         tableEl.appendChild(thead);
         if (isFolder && !this.searchQuery) this.setupFolderDrag(groupEl, thead, group);
@@ -1055,6 +1059,23 @@ class BookmarkManager {
             groupEl.appendChild(toggle);
         }
 
+        if (isFolder && !this.searchQuery) {
+            const collapse = document.createElement('button');
+            collapse.className = 'collapse-folder';
+            collapse.title = this.language === 'zh' ? '展开或收起文件夹' : 'Toggle folder';
+            collapse.setAttribute('aria-label', collapse.title + ' · ' + name);
+            const isClosed = this.closedFolders.has(group.id);
+            groupEl.classList.toggle('folder-closed', isClosed);
+            collapse.setAttribute('aria-expanded', String(!isClosed));
+            collapse.addEventListener('click', () => {
+                const closed = groupEl.classList.toggle('folder-closed');
+                if (closed) this.closedFolders.add(group.id);
+                else this.closedFolders.delete(group.id);
+                collapse.setAttribute('aria-expanded', String(!closed));
+                this.layoutMasonry();
+            });
+            labels.appendChild(collapse);
+        }
         return groupEl;
     }
 
@@ -1067,7 +1088,7 @@ class BookmarkManager {
         card.addEventListener('mousedown', event => {
             card.draggable = event.button === 0 &&
                 (heading.contains(event.target) || (event.target === card && event.clientY < heading.getBoundingClientRect().bottom)) &&
-                !event.target.closest('.folder-info');
+                !event.target.closest('button');
         });
         card.addEventListener('dragstart', event => {
             if (event.target !== card) return;
@@ -1330,7 +1351,25 @@ class BookmarkManager {
         const urlLinkEl = document.createElement('a');
         urlLinkEl.href = bookmark.url;
         urlLinkEl.draggable = false;
-        urlLinkEl.textContent = bookmark.url;
+        let port = '';
+        let address = bookmark.url;
+        if (!document.getElementById('fullAddress').checked && /^https?:\/\//i.test(address)) {
+            try {
+                const parsed = new URL(address);
+                address = parsed.hostname.replace(/^www\./, '');
+                port = parsed.port;
+            }
+            catch { /* 保留无法解析的原始地址 */ }
+        }
+        if (port) {
+            const host = document.createElement('span');
+            host.textContent = address;
+            urlLinkEl.className = 'address-with-port';
+            urlLinkEl.append(host, ':' + port);
+        } else {
+            urlLinkEl.textContent = address;
+        }
+        urlLinkEl.tabIndex = -1;
         urlLinkEl.title = bookmark.url;
         urlCellEl.appendChild(urlLinkEl);
 
@@ -1338,6 +1377,16 @@ class BookmarkManager {
         rowEl.appendChild(titleCellEl);
         rowEl.appendChild(urlCellEl);
 
+        // 链接保留浏览器原生行为，空白区域与图标也可打开。
+        const openRow = event => {
+            if (event.target.closest('a') || event.button > 1 || event.defaultPrevented) return;
+            if (event.button === 1 || event.ctrlKey || event.metaKey || event.shiftKey) {
+                event.preventDefault();
+                window.open(titleLinkEl.href, '_blank', 'noopener');
+            } else titleLinkEl.click();
+        };
+        rowEl.addEventListener('click', openRow);
+        rowEl.addEventListener('auxclick', openRow);
         return rowEl;
     }
 

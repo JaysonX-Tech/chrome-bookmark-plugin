@@ -1,228 +1,267 @@
-// Chrome书签首页展示插件 - 弹出窗口脚本
-//
-// 这个脚本只操作 popup.html 中实际存在的元素，避免引用不存在的 DOM 节点导致 init 时崩溃。
-// popup.html 中可用的 ID：openNewTab / addBookmark / totalBookmarks / totalFolders /
-// recentCount / exportBookmarks 以及添加书签模态框相关元素。
+const byId = id => document.getElementById(id);
+const supported = url => /^(https?|file):\/\//i.test(url);
+
 class PopupManager {
-    constructor() {
-        this.currentTab = null;
-        this.init();
+    items = [];
+    folders = [];
+    matches = [];
+    selected = 0;
+
+    text(zh, en) {
+        return this.english ? en : zh;
     }
 
-    // 初始化
     async init() {
-        try {
-            await this.loadCurrentTab();
-            await this.loadBookmarkStats();
-            this.setupEventListeners();
-        } catch (error) {
-            console.error('弹出窗口初始化失败:', error);
+        this.english = (await chrome.storage.sync.get('language').catch(() => ({}))).language === 'en';
+        if (this.english) {
+            document.documentElement.lang = 'en';
+            document.title = 'Bookmarks';
+            document.querySelectorAll('[data-en]').forEach(el => el.textContent = el.dataset.en);
+            byId('query').placeholder = 'Search bookmarks, URLs or folders';
+            byId('query').setAttribute('aria-label', 'Search bookmarks');
+            byId('clear').setAttribute('aria-label', 'Clear search');
         }
-    }
-
-    // 加载当前标签页信息
-    async loadCurrentTab() {
-        try {
-            const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
-            this.currentTab = tab;
-
-            // 排除内部页面（chrome://、chrome-extension://），它们不能作为书签 URL
-            const addBtn = document.getElementById('addBookmark');
-            const canBookmark = tab && tab.url
-                && !tab.url.startsWith('chrome://')
-                && !tab.url.startsWith('chrome-extension://')
-                && !tab.url.startsWith('edge://')
-                && !tab.url.startsWith('about:');
-
-            if (canBookmark) {
-                addBtn.disabled = false;
-                addBtn.querySelector('.btn-text').textContent = '添加当前页面';
-            } else {
-                addBtn.disabled = true;
-                addBtn.querySelector('.btn-text').textContent = '无法添加此页面';
-            }
-        } catch (error) {
-            console.error('获取当前标签页失败:', error);
-        }
-    }
-
-    // 加载书签统计信息
-    async loadBookmarkStats() {
-        try {
-            const bookmarkTree = await chrome.bookmarks.getTree();
-            const stats = this.calculateStats(bookmarkTree);
-
-            document.getElementById('totalBookmarks').textContent = stats.totalBookmarks;
-            document.getElementById('totalFolders').textContent = stats.totalFolders;
-            document.getElementById('recentCount').textContent = stats.recentCount;
-        } catch (error) {
-            console.error('加载统计信息失败:', error);
-            document.getElementById('totalBookmarks').textContent = '?';
-            document.getElementById('totalFolders').textContent = '?';
-            document.getElementById('recentCount').textContent = '?';
-        }
-    }
-
-    // 计算统计信息
-    calculateStats(bookmarkTree) {
-        let totalBookmarks = 0;
-        let totalFolders = 0;
-        let recentCount = 0;
-
-        const oneWeekAgo = Date.now() - (7 * 24 * 60 * 60 * 1000);
-
-        const traverse = (nodes) => {
-            nodes.forEach(node => {
-                if (node.url) {
-                    totalBookmarks++;
-                    if (node.dateAdded && node.dateAdded > oneWeekAgo) {
-                        recentCount++;
-                    }
-                } else if (node.children) {
-                    totalFolders++;
-                    traverse(node.children);
-                }
-            });
+        byId('home').onclick = () => this.open(chrome.runtime.getURL('newtab.html'));
+        byId('export').onclick = () => this.exportBookmarks();
+        byId('collect').onclick = () => this.edit();
+        byId('cancel').onclick = () => this.closeEditor();
+        byId('editor').onsubmit = event => {
+            event.preventDefault();
+            this.save();
         };
-
-        traverse(bookmarkTree);
-
-        return { totalBookmarks, totalFolders, recentCount };
+        byId('folder').onchange = () => this.markRecent();
+        byId('query').oninput = () => this.search();
+        byId('clear').onclick = () => this.clear();
+        document.addEventListener('keydown', event => this.keydown(event));
+        byId('query').focus();
+        [this.tab] = await chrome.tabs.query({ active: true, currentWindow: true }).catch(() => []);
+        await this.refresh();
     }
 
-    // 设置事件监听器
-    setupEventListeners() {
-        // 打开新标签页
-        document.getElementById('openNewTab').addEventListener('click', () => {
-            chrome.tabs.create({ url: chrome.runtime.getURL('newtab.html') });
-            window.close();
-        });
-
-        // 添加当前页面为书签
-        document.getElementById('addBookmark').addEventListener('click', () => {
-            if (this.currentTab && this.currentTab.url
-                && !this.currentTab.url.startsWith('chrome://')
-                && !this.currentTab.url.startsWith('chrome-extension://')) {
-                this.showAddBookmarkModal();
+    async refresh() {
+        const roots = await chrome.bookmarks.getTree();
+        this.items = [];
+        this.folders = [];
+        const walk = (nodes, path, locked) => {
+            for (const node of nodes) {
+                const readOnly = locked || !!node.unmodifiable;
+                if (node.url) {
+                    this.items.push({ ...node, path, readOnly, key: [node.title, node.url, path].join(' ').toLowerCase() });
+                } else {
+                    const name = node.title || this.text('未命名文件夹', 'Untitled folder');
+                    const fullPath = path ? path + ' / ' + name : name;
+                    this.folders.push({ id: node.id, name, path: fullPath, readOnly });
+                    walk(node.children || [], fullPath, readOnly);
+                }
             }
-        });
-
-        // 导出书签
-        document.getElementById('exportBookmarks').addEventListener('click', () => {
-            this.exportBookmarks();
-        });
-
-        // 添加书签模态框
-        this.setupAddBookmarkModal();
+        };
+        for (const root of roots) walk(root.children || [], '', false);
+        const count = this.items.length;
+        const folders = this.folders.length;
+        byId('stats').textContent = this.text(`${count} 个书签 · ${folders} 个文件夹`, `${count} bookmarks · ${folders} folders`);
+        const existing = this.items.filter(item => item.url === this.tab?.url);
+        this.current = existing.find(item => !item.readOnly) || existing[0];
+        byId('collect').hidden = !supported(this.tab?.url) || !this.folders.some(f => !f.readOnly);
+        byId('collect').disabled = !!this.current?.readOnly;
+        byId('collect').classList.toggle('saved', !!this.current);
+        byId('collectText').textContent = this.current?.readOnly ? this.text('已收藏 · 只读', 'Saved · Read only')
+            : this.current ? this.text('已收藏 · 编辑书签', 'Edit saved bookmark') : this.text('收藏当前页面', 'Bookmark this page');
+        byId('collect').title = this.current?.path || this.tab?.title || '';
+        this.search();
     }
 
-    // 设置添加书签模态框
-    setupAddBookmarkModal() {
-        const modal = document.getElementById('addBookmarkModal');
-        const closeBtn = modal.querySelector('.modal-close');
-        const cancelBtn = document.getElementById('cancelAdd');
-        const saveBtn = document.getElementById('saveBookmark');
-
-        closeBtn.addEventListener('click', () => {
-            modal.classList.add('hidden');
-        });
-
-        cancelBtn.addEventListener('click', () => {
-            modal.classList.add('hidden');
-        });
-
-        saveBtn.addEventListener('click', () => {
-            this.saveNewBookmark();
-        });
-
-        modal.addEventListener('click', (e) => {
-            if (e.target === modal) {
-                modal.classList.add('hidden');
-            }
-        });
-    }
-
-    // 显示添加书签模态框
-    async showAddBookmarkModal() {
-        const modal = document.getElementById('addBookmarkModal');
-        const titleInput = document.getElementById('bookmarkTitle');
-        const urlInput = document.getElementById('bookmarkUrl');
-        const folderSelect = document.getElementById('bookmarkFolder');
-
-        // 填充当前页面信息
-        if (this.currentTab) {
-            titleInput.value = this.currentTab.title || '';
-            urlInput.value = this.currentTab.url || '';
-        }
-
-        // 加载文件夹选项
-        await this.loadBookmarkFolders(folderSelect);
-
-        modal.classList.remove('hidden');
-        titleInput.focus();
-    }
-
-    // 加载书签文件夹
-    async loadBookmarkFolders(selectEl) {
+    async open(url) {
         try {
-            const bookmarkTree = await chrome.bookmarks.getTree();
-            selectEl.innerHTML = '';
+            await chrome.tabs.create({ url });
+            window.close();
+        } catch {
+            this.notify(this.text('无法打开此地址', 'Cannot open this address'));
+        }
+    }
 
-            const addFolderOption = (folder, level = 0) => {
-                if (folder.children) {
-                    const option = document.createElement('option');
-                    option.value = folder.id;
-                    option.textContent = '  '.repeat(level) + (folder.title || '根目录');
-                    selectEl.appendChild(option);
+    clear() {
+        byId('query').value = '';
+        this.search();
+        byId('query').focus();
+    }
 
-                    folder.children.forEach(child => {
-                        if (child.children) {
-                            addFolderOption(child, level + 1);
-                        }
-                    });
+    search() {
+        const query = byId('query');
+        const words = query.value.trim().toLowerCase().split(/\s+/).filter(Boolean);
+        const list = byId('results');
+        list.replaceChildren();
+        query.removeAttribute('aria-activedescendant');
+        byId('actions').hidden = !!words.length;
+        byId('clear').hidden = !query.value;
+        byId('hint').hidden = !words.length;
+        this.matches = words.length ? this.items.filter(item => supported(item.url) && words.every(word => item.key.includes(word))) : [];
+        list.hidden = !this.matches.length;
+        query.setAttribute('aria-expanded', String(!list.hidden));
+        if (!words.length) return;
+        byId('hint').textContent = list.hidden ? this.text('没有匹配的书签', 'No matching bookmarks')
+            : this.text('↑ ↓ 选择　↵ 新标签页打开　Esc 清空', '↑ ↓ Select · Enter Open in new tab · Esc Clear');
+        this.matches.forEach((item, index) => {
+            const row = document.createElement('div');
+            row.id = 'match-' + index;
+            row.setAttribute('role', 'option');
+            row.title = item.url;
+            const title = document.createElement('span');
+            title.textContent = item.title || item.url;
+            const detail = document.createElement('small');
+            detail.textContent = (URL.canParse(item.url) ? new URL(item.url).host || item.url : item.url) + ' · ' + item.path;
+            row.append(title, detail);
+            // 只响应指针移动，避免方向键滚动列表时静止的鼠标抢回选中项。
+            row.onpointermove = event => {
+                if (event.pointerType !== 'touch' && this.selected !== index) {
+                    this.select(index, { scroll: false });
                 }
             };
+            row.onclick = () => this.open(item.url);
+            list.append(row);
+        });
+        if (!list.hidden) this.select(0);
+    }
 
-            bookmarkTree.forEach(root => addFolderOption(root));
-        } catch (error) {
-            console.error('加载文件夹失败:', error);
+    select(index, { scroll = true } = {}) {
+        const rows = byId('results').children;
+        rows[this.selected]?.setAttribute('aria-selected', 'false');
+        this.selected = (index + rows.length) % rows.length;
+        const row = rows[this.selected];
+        row.setAttribute('aria-selected', 'true');
+        byId('query').setAttribute('aria-activedescendant', row.id);
+        if (!scroll) return;
+        const list = byId('results');
+        const top = row.offsetTop - list.offsetTop;
+        if (top < list.scrollTop) list.scrollTop = top;
+        else if (top + row.offsetHeight > list.scrollTop + list.clientHeight) {
+            list.scrollTop = top + row.offsetHeight - list.clientHeight;
         }
     }
 
-    // 保存新书签
-    async saveNewBookmark() {
-        const titleInput = document.getElementById('bookmarkTitle');
-        const urlInput = document.getElementById('bookmarkUrl');
-        const folderSelect = document.getElementById('bookmarkFolder');
-        const modal = document.getElementById('addBookmarkModal');
-
-        const title = titleInput.value.trim();
-        const url = urlInput.value.trim();
-        const parentId = folderSelect.value;
-
-        if (!title || !url) {
-            alert('请填写标题和URL');
+    keydown(event) {
+        if (event.isComposing) return;
+        if (event.key === 'Escape' && (!byId('editor').hidden || byId('query').value)) {
+            event.preventDefault();
+            if (byId('editor').hidden) this.clear();
+            else if (!byId('save').disabled) this.closeEditor();
             return;
         }
-
-        try {
-            await chrome.bookmarks.create({
-                parentId: parentId,
-                title: title,
-                url: url
-            });
-
-            modal.classList.add('hidden');
-
-            // 刷新统计信息
-            await this.loadBookmarkStats();
-
-            // 显示成功提示
-            this.showToast('书签添加成功！');
-        } catch (error) {
-            console.error('添加书签失败:', error);
-            alert('添加书签失败，请重试');
+        if (event.target !== byId('query') || !this.matches.length) return;
+        if (event.key === 'Enter') this.open(this.matches[this.selected].url);
+        if (['ArrowUp', 'ArrowDown'].includes(event.key)) {
+            event.preventDefault();
+            this.select(this.selected + (event.key === 'ArrowDown' ? 1 : -1));
         }
+    }
+
+    edit() {
+        byId('status').hidden = true;
+        byId('heading').textContent = this.current ? this.text('编辑书签', 'Edit bookmark') : this.text('收藏当前页面', 'Bookmark this page');
+        byId('title').value = this.current?.title || this.tab.title || this.tab.url;
+        byId('url').value = this.tab.url;
+        const folders = this.folders.filter(folder => !folder.readOnly);
+        const select = byId('folder');
+        select.replaceChildren(...folders.map(f => new Option(f.path, f.id)));
+        // 优先列出本机最近保存的目录，首次使用时按书签添加时间补足。
+        const latest = [...this.items].sort((a, b) => (b.dateAdded || 0) - (a.dateAdded || 0));
+        const ids = new Set([...this.recentIds(), ...latest.map(item => item.parentId)]);
+        const available = new Map(folders.map(f => [f.id, f]));
+        const recent = [...ids].filter(id => available.has(id)).slice(0, 3);
+        select.value = this.current?.parentId || recent[0] || folders[0].id;
+        const group = byId('recent');
+        group.hidden = !recent.length;
+        const label = document.createElement('span');
+        label.textContent = this.text('最近', 'Recent');
+        group.replaceChildren(label);
+        for (const id of recent) {
+            const folder = available.get(id);
+            const button = document.createElement('button');
+            button.type = 'button';
+            button.title = folder.path;
+            button.textContent = folder.name;
+            button.value = id;
+            button.onclick = () => {
+                select.value = id;
+                this.markRecent();
+            };
+            group.append(button);
+        }
+        this.markRecent();
+        byId('panel').hidden = true;
+        byId('editor').hidden = false;
+        byId('title').focus();
+        byId('title').setSelectionRange(0, 0);
+    }
+
+    recentIds() {
+        try {
+            const ids = JSON.parse(localStorage.getItem('popupRecentFolders') || '[]');
+            return Array.isArray(ids) ? ids : [];
+        } catch { return []; }
+    }
+
+    markRecent() {
+        document.querySelectorAll('#recent button').forEach(button =>
+            button.setAttribute('aria-pressed', String(button.value === byId('folder').value)));
+    }
+
+    closeEditor() {
+        byId('editor').hidden = true;
+        byId('panel').hidden = false;
+        byId('status').hidden = true;
+        byId('query').focus();
+    }
+
+    async save() {
+        if (byId('save').disabled) return;
+        const title = byId('title').value.trim();
+        const url = byId('url').value.trim();
+        const parentId = byId('folder').value;
+        if (!title || !supported(url) || !URL.canParse(url)) {
+            this.notify(this.text('请填写标题及有效的 HTTP、HTTPS 或文件地址', 'Enter a title and a valid HTTP, HTTPS or file URL'));
+            return;
+        }
+        byId('save').disabled = byId('cancel').disabled = true;
+        let moved = false;
+        try {
+            if (this.current) {
+                if (this.current.parentId !== parentId) {
+                    await chrome.bookmarks.move(this.current.id, { parentId });
+                    this.current.parentId = parentId;
+                    moved = true;
+                }
+                if (title !== this.current.title || url !== this.current.url) {
+                    await chrome.bookmarks.update(this.current.id, { title, url });
+                }
+            } else {
+                await chrome.bookmarks.create({ parentId, title, url });
+            }
+        } catch {
+            this.notify(moved ? this.text('已移动，标题或网址未保存，请重试', 'Moved, but details were not saved. Try again.')
+                : this.text('保存失败，请检查文件夹和网址', 'Could not save. Check folder and URL.'));
+            return;
+        } finally {
+            byId('save').disabled = byId('cancel').disabled = false;
+        }
+        const ids = [parentId, ...this.recentIds().filter(id => id !== parentId)].slice(0, 3);
+        try { localStorage.setItem('popupRecentFolders', JSON.stringify(ids)); }
+        catch { /* 目录偏好不可用不影响书签保存 */ }
+        byId('collect').disabled = true;
+        this.closeEditor();
+        try {
+            await this.refresh();
+            this.notify(this.text('书签已保存', 'Bookmark saved'));
+        } catch {
+            this.notify(this.text('已保存，请重新打开面板刷新', 'Saved. Reopen to refresh.'));
+        }
+    }
+
+    notify(message) {
+        const status = byId('status');
+        clearTimeout(this.timer);
+        status.textContent = message;
+        status.hidden = false;
+        this.timer = setTimeout(() => { status.hidden = true; }, 3500);
     }
 
     // 导出书签（Netscape Bookmark File Format —— Chrome/Firefox/Edge 都能原生导入）
@@ -243,10 +282,10 @@ class PopupManager {
 
             URL.revokeObjectURL(url);
 
-            this.showToast('书签导出成功！');
+            this.notify(this.text('已开始导出', 'Export started'));
         } catch (error) {
             console.error('导出书签失败:', error);
-            alert('导出书签失败，请重试');
+            this.notify(this.text('导出失败，请重试', 'Export failed. Try again.'));
         }
     }
 
@@ -307,34 +346,7 @@ class PopupManager {
         return lines.join('\n');
     }
 
-    // 显示提示消息
-    showToast(message) {
-        // 创建简单的提示
-        const toast = document.createElement('div');
-        toast.textContent = message;
-        toast.style.cssText = `
-            position: fixed;
-            top: 10px;
-            left: 50%;
-            transform: translateX(-50%);
-            background: var(--success-color, #4caf50);
-            color: white;
-            padding: 8px 16px;
-            border-radius: 4px;
-            font-size: 12px;
-            z-index: 2000;
-        `;
-
-        document.body.appendChild(toast);
-
-        setTimeout(() => {
-            // 防御性检查：toast 可能因 popup 关闭等原因已被移除
-            if (toast.parentNode) toast.parentNode.removeChild(toast);
-        }, 2000);
-    }
 }
 
-// 页面加载完成后初始化
-document.addEventListener('DOMContentLoaded', () => {
-    new PopupManager();
-});
+const popup = new PopupManager();
+popup.init().catch(() => popup.notify(popup.text('无法读取书签，请重新打开面板', 'Cannot load bookmarks. Reopen the panel.')));

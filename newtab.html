@@ -17,42 +17,72 @@
     <div class="container">
         <!-- 顶部工具栏 -->
         <header class="header">
-            <div class="search-container">
-                <button id="searchBtn" class="search-btn" type="button" aria-label="搜索书签">
-                    <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 4.5 4.5"/></svg>
-                </button>
-                <input type="text" id="searchInput" placeholder="搜索书签..." class="search-input" aria-label="搜索书签" autocomplete="off" spellcheck="false">
-                <button id="clearSearch" class="search-clear" type="button" aria-label="清空搜索" hidden>
-                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg>
-                </button>
-            </div>
-            <div class="toolbar">
-                <button id="themeToggle" class="theme-toggle" title="切换主题">🌙</button>
-                <button id="languageToggle" class="language-toggle" title="切换语言">中</button>
-                <button id="githubLink" class="github-link" title="GitHub">
-                    <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor">
-                        <path d="M12 0c-6.626 0-12 5.373-12 12 0 5.302 3.438 9.8 8.207 11.387.599.111.793-.261.793-.577v-2.234c-3.338.726-4.033-1.416-4.033-1.416-.546-1.387-1.333-1.756-1.333-1.756-1.089-.745.083-.729.083-.729 1.205.084 1.839 1.237 1.839 1.237 1.07 1.834 2.807 1.304 3.492.997.107-.775.418-1.305.762-1.604-2.665-.305-5.467-1.334-5.467-5.931 0-1.311.469-2.381 1.236-3.221-.124-.303-.535-1.524.117-3.176 0 0 1.008-.322 3.301 1.23.957-.266 1.983-.399 3.003-.404 1.02.005 2.047.138 3.006.404 2.291-1.552 3.297-1.23 3.297-1.23.653 1.653.242 2.874.118 3.176.77.84 1.235 1.911 1.235 3.221 0 4.609-2.807 5.624-5.479 5.921.43.372.823 1.102.823 2.222v3.293c0 .319.192.694.801.576 4.765-1.589 8.199-6.086 8.199-11.386 0-6.627-5.373-12-12-12z"/>
-                    </svg>
-                </button>
-            </div>
-        </header>
-
-        <!-- 分类标签栏 -->
-        <nav class="category-nav">
             <div class="category-tabs">
                 <button class="category-tab active" data-category="folder">按文件夹</button>
                 <button class="category-tab" data-category="domain">按网站</button>
                 <button class="category-tab" data-category="recent">最近添加</button>
                 <button class="category-tab" data-category="all">全部</button>
             </div>
-            <div class="layout-actions">
-                <button id="resetFolderOrder" class="reset-order" disabled title="恢复为浏览器书签中的文件夹顺序">↺ 恢复顺序</button>
+            <div class="search-container">
+                <button id="searchBtn" class="search-btn" type="button" aria-label="搜索书签">
+                    <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 4.5 4.5"/></svg>
+                </button>
+                <input type="text" id="searchInput" placeholder="搜索书签..." class="search-input" aria-label="搜索书签" autocomplete="off" spellcheck="false">
+                <kbd aria-hidden="true">/</kbd>
+                <button id="clearSearch" class="search-clear" type="button" aria-label="清空搜索" hidden>
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg>
+                </button>
+            </div>
+            <div class="toolbar">
             <div class="view-options">
                 <button id="gridView" class="view-btn active" title="网格视图"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 12h18M12 3v18"/></svg></button>
                 <button id="listView" class="view-btn" title="列表视图"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg></button>
             </div>
+                <button id="themeToggle" title="切换主题">
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                        <path class="moon" d="M20.5 14A9 9 0 0 1 10 3.5 9 9 0 1 0 20.5 14Z"/>
+                        <g class="sun"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/></g>
+                    </svg>
+                </button>
+                <button id="more" popovertarget="preferences" title="更多选项">
+                    <svg width="20" height="20" viewBox="0 0 20 20" fill="currentColor"><circle cx="4" cy="10" r="1.6"/><circle cx="10" cy="10" r="1.6"/><circle cx="16" cy="10" r="1.6"/></svg>
+                </button>
             </div>
-        </nav>
+            <div id="preferences" popover>
+                <label class="preference-row">
+                    <svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7"/></svg>
+                    <span id="addressLabel">显示完整网址</span>
+                    <input type="checkbox" role="switch" id="fullAddress">
+                </label>
+                <div class="preference-row">
+                    <svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M2 12h20M12 2C6 7 6 17 12 22C18 17 18 7 12 2Z"/></svg>
+                    <span id="languageLabel">语言</span>
+                    <div id="languageToggle" role="radiogroup" aria-labelledby="languageLabel">
+                        <label lang="zh-CN"><input type="radio" name="language" value="zh">中文</label>
+                        <label lang="en"><input type="radio" name="language" value="en">English</label>
+                    </div>
+                </div>
+                <hr>
+                <button id="resetFolderOrder" class="preference-row" disabled>
+                    <svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 4v6h6M3 10a9 9 0 1 1 2 8"/></svg>
+                    <span>恢复文件夹顺序</span>
+                </button>
+                <button id="githubLink" class="preference-row">
+                    <svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="currentColor">
+                        <path d="M12 0c-6.626 0-12 5.373-12 12 0 5.302 3.438 9.8 8.207 11.387.599.111.793-.261.793-.577v-2.234c-3.338.726-4.033-1.416-4.033-1.416-.546-1.387-1.333-1.756-1.333-1.756-1.089-.745.083-.729.083-.729 1.205.084 1.839 1.237 1.839 1.237 1.07 1.834 2.807 1.304 3.492.997.107-.775.418-1.305.762-1.604-2.665-.305-5.467-1.334-5.467-5.931 0-1.311.469-2.381 1.236-3.221-.124-.303-.535-1.524.117-3.176 0 0 1.008-.322 3.301 1.23.957-.266 1.983-.399 3.003-.404 1.02.005 2.047.138 3.006.404 2.291-1.552 3.297-1.23 3.297-1.23.653 1.653.242 2.874.118 3.176.77.84 1.235 1.911 1.235 3.221 0 4.609-2.807 5.624-5.479 5.921.43.372.823 1.102.823 2.222v3.293c0 .319.192.694.801.576 4.765-1.589 8.199-6.086 8.199-11.386 0-6.627-5.373-12-12-12z"/>
+                    </svg>
+                    GitHub
+                    <svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 18 18 6M6 6h12v12"/></svg>
+                </button>
+            </div>
+        </header>
+
+        <template id="folderIcon">
+            <svg width="20" height="18" viewBox="0 0 24 20" aria-hidden="true">
+                <path fill="currentColor" d="M1 4Q1 1 4 1h5l3 3h8q3 0 3 3v9q0 3-3 3H4q-3 0-3-3Z"/>
+                <path fill="white" opacity=".24" d="M1 7h22v9q0 3-3 3H4q-3 0-3-3Z"/>
+            </svg>
+        </template>
 
         <!-- 书签展示区域 -->
         <main class="main-content">
